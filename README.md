@@ -45,7 +45,9 @@ Click the gear icon in the popup.
 ## Where files go
 
 Recordings save to your browser's **Downloads** folder, inside the folder from Settings. Files
-are named `meet-YYYY-MM-DDTHH-MM-SS.webm`, using your local time when the recording started.
+are named after the meeting, like `Weekly sync 2026-12-10T09-30-00.webm`, using your local time
+when the recording started. A call with no name (Meet shows only its code, like `abc-defg-hij`)
+is saved as `meet-YYYY-MM-DDTHH-MM-SS.webm`. Characters Windows does not allow are removed.
 Play them in Chrome, VLC, or most video players.
 
 ## Notes and limits

@@ -1,6 +1,6 @@
 // Service worker: coordinates start/stop/pause and downloads. The offscreen document is the
 // real recorder and the source of truth (the worker can be put to sleep mid-call).
-importScripts("shared.js"); // cleanFolder, meetingTitle
+importScripts("shared.js"); // cleanFolder, meetingTitle, fileLabel
 const log = (...a) => console.log("[MeetRec/bg]", ...a);
 
 // Downloads we started: id -> { filename, audioNote, durationMs }. Kept in memory because a
@@ -65,7 +65,8 @@ async function startRecording(tabId) {
     streamId,
     includeMic: o.includeMic !== false,
     askWhereToSave: !!o.askWhereToSave,
-    subfolder: cleanFolder(o.subfolder)
+    subfolder: cleanFolder(o.subfolder),
+    name: fileLabel(tab)
   });
 
   if (resp && resp.ok) {

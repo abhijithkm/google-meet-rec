@@ -213,6 +213,7 @@ async function begin(msg) {
     sink,
     note: audioNote,
     folder: msg.subfolder || "MeetRecordings",
+    name: msg.name || "",          // the meeting's name, already made safe for a file name
     saveAs: !!msg.askWhereToSave,
     startedAt: new Date(),
     t0: Date.now(),
@@ -303,7 +304,7 @@ async function save(session) {
       return;
     }
     const ts = localStamp(session.startedAt);
-    filename = `${session.folder}/meet-${ts}.webm`;
+    filename = `${session.folder}/${session.name ? session.name + " " : "meet-"}${ts}.webm`;
     log("saving", filename, Math.round(file.size / 1024) + " KB", "|", note);
 
     const url = URL.createObjectURL(file);
