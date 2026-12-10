@@ -54,6 +54,13 @@ function makeUI() {
       .pill.idle:not(:hover):not(.drag):not(:has(:focus-visible)) .grip,
       .pill.idle:not(:hover):not(.drag):not(:has(:focus-visible)) .lbl{display:none}
       .pill.idle:not(:hover):not(.drag):not(:has(:focus-visible)) #main{width:28px;padding:0;justify-content:center}
+      /* Recording or paused: the tab capture records this pill into the video, so keep only the
+         blinking dot until you point at it or tab to it. The buttons stay focusable (zero size,
+         not display:none) so the keyboard can still open it. */
+      .pill.live:not(:hover):not(.drag):not(:has(:focus-visible)){padding:8px;gap:0}
+      .pill.live:not(:hover):not(.drag):not(:has(:focus-visible)) .grip,
+      .pill.live:not(:hover):not(.drag):not(:has(:focus-visible)) .time{display:none}
+      .pill.live:not(:hover):not(.drag):not(:has(:focus-visible)) button{width:0!important;height:0!important;min-width:0;padding:0!important;opacity:0;overflow:hidden}
       .toast{max-width:280px;background:#fce8e6;color:#8c1d18;border-radius:10px;padding:8px 10px;
              font-size:12px;line-height:1.4;box-shadow:0 2px 10px rgba(0,0,0,.35)}
       [hidden]{display:none!important}
@@ -137,6 +144,7 @@ function paint() {
   const on = state !== "off";
   ui.pill.classList.toggle("paused", state === "paused");
   ui.pill.classList.toggle("idle", !on);
+  ui.pill.classList.toggle("live", on);
   ui.dot.hidden = !on;
   ui.time.hidden = !on;
   ui.pause.hidden = !on;

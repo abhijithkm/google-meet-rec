@@ -13,6 +13,7 @@ let announced = null;        // last state read out to screen readers
 let recentKey = "";          // what the recent list last showed, so a poll doesn't rebuild it
 let pollTimer = null;
 const SLOTS = 60;            // points across the level strip (half a second each)
+const SILENCE_MS = 30000;    // warn after this long without call sound; shorter pauses are normal talk
 
 const show = (el, on) => { el.hidden = !on; };
 const pad = (n) => String(n).padStart(2, "0");
@@ -87,11 +88,11 @@ function renderRec(st) {
       `Audio levels. Call ${Math.round(lv.call * 100)} percent` +
       (mic ? `, your microphone ${Math.round(lv.mic * 100)} percent.` : ". Your microphone is not being recorded."));
   }
-  const silent = hasLevels && !st.paused && st.silentMs >= 10000;
+  const silent = hasLevels && !st.paused && st.silentMs >= SILENCE_MS;
   show($("#silent"), silent);
   // Whole tens of seconds, so the text (and a screen reader) is not updated on every poll.
   if (silent) {
-    const text = `No sound from the call for ${fmtDuration(Math.floor(st.silentMs / 10000) * 10000)}. If someone is talking, it is not being recorded.`;
+    const text = `No sound from the call for ${fmtDuration(Math.floor(st.silentMs / 10000) * 10000)}. This is normal if everyone is quiet.`;
     if ($("#silent").textContent !== text) $("#silent").textContent = text;
   }
 
@@ -235,14 +236,19 @@ function showSettings(on) {
   (on ? $("#back") : $("#gear")).focus();
 }
 
+function renderFolderHint() {
+  const where = "Downloads" + (navigator.platform.startsWith("Win") ? "\\" : "/") +
+    settings.subfolder.replace(/\//g, navigator.platform.startsWith("Win") ? "\\" : "/");
+  $("#folderHint").textContent = settings.askWhereToSave
+    ? `The Save dialog suggests ${where}.`
+    : `Saved to ${where}.`;
+}
+
 function renderSettings() {
   $("#includeMic").checked = settings.includeMic;
   $("#askWhereToSave").checked = settings.askWhereToSave;
   $("#subfolder").value = settings.subfolder;
-  const where = "Downloads\\" + settings.subfolder.replace(/\//g, "\\");
-  $("#folderHint").textContent = settings.askWhereToSave
-    ? `The Save dialog suggests ${where}.`
-    : `Saved to ${where}.`;
+  renderFolderHint();
 
   const needMic = settings.includeMic && micPerm !== "granted";
   show($("#micSetup"), needMic);
@@ -266,11 +272,15 @@ $("#askWhereToSave").onchange = (e) => {
   chrome.storage.local.set({ askWhereToSave: settings.askWhereToSave });
   renderSettings();
 };
-$("#subfolder").onchange = (e) => {
-  settings.subfolder = cleanFolder(e.target.value);
+// Save as you type: clicking outside closes the popup, and that can skip the change event.
+// The box itself is left alone while typing (cleaning would eat a trailing space); it is
+// tidied when you leave it.
+function saveFolder() {
+  settings.subfolder = cleanFolder($("#subfolder").value);
   chrome.storage.local.set({ subfolder: settings.subfolder });
-  renderSettings();
-};
+}
+$("#subfolder").oninput = () => { saveFolder(); renderFolderHint(); };
+$("#subfolder").onchange = () => { saveFolder(); renderSettings(); };
 
 (async () => {
   const v = await chrome.storage.local.get(["includeMic", "askWhereToSave", "subfolder"]);
