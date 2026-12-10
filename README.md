@@ -1,0 +1,81 @@
+# My Meet Recorder
+
+A small Chrome/Edge extension that records **your own** Google Meet calls (the Meet tab's video,
+everyone's audio and your microphone) and saves a `.webm` file to a folder on your computer.
+
+It shows a red toolbar icon, a **REC** badge and a pill on the Meet page while it runs. Recording
+a call where you are a participant is normal, but in many places you must tell the other people
+that you are recording. Please do; the popup has a button that copies a short note for the chat.
+
+## Install (load unpacked)
+
+1. Open `chrome://extensions` (or `edge://extensions`).
+2. Turn on **Developer mode** (top right).
+3. Click **Load unpacked** and pick this folder (the one containing `manifest.json`).
+4. Pin "My Meet Recorder" to the toolbar.
+
+## Use
+
+1. Join a Google Meet call.
+2. Click the extension's toolbar icon, then **Start recording**. The popup shows which call it
+   will record, whether your microphone is ready, and where the file will go.
+3. While it records, the popup shows the elapsed time, the file size so far, and live level
+   meters for the call ("Call") and your microphone ("You"), so you can see both are being
+   picked up. **Pause** stops recording without ending the file; **Resume** carries on.
+4. Click **Stop and save**, or close the Meet tab. The file is saved automatically. Leaving the
+   call without closing the tab does not stop the recording.
+5. The popup then shows the last recording (name, length, size, audio sources) with a
+   **Show in folder** button.
+
+On the Meet page there is also a small pill with **Record**, and while recording a timer,
+**Pause** and **Stop**. Drag it by its handle to move it; it remembers where you put it.
+
+## Settings
+
+Click the gear icon in the popup.
+
+- **Record my microphone**: on by default. Off records only the call audio you hear. The first
+  time, click **Allow microphone access**; it opens a tab that asks Chrome for permission once.
+- **Ask where to save each time**: shows a Save dialog after every recording.
+- **Folder**: the subfolder of Downloads to save into (default `MeetRecordings`). Characters
+  Windows does not allow, `..`, and leading or trailing dots are removed.
+
+## Where files go
+
+Recordings save to your browser's **Downloads** folder, inside the folder from Settings. Files
+are named `meet-YYYY-MM-DDTHH-MM-SS.webm`, using your local time when the recording started.
+Play them in Chrome, VLC, or most video players.
+
+## Notes and limits
+
+- Chrome only lets an extension capture a tab after you click the toolbar icon on that tab. So
+  the pill's **Record** button works once you have clicked the toolbar icon on that Meet tab;
+  if it can't start, it says so on the page.
+- The first video recording in a browser session takes Chrome about 10 seconds to get going,
+  and video in that gap would be lost. To avoid that, the extension does a tiny throwaway
+  recording (a 64×64 blank video, never saved) once per browser session when a Meet page
+  opens. If you press Record within about 10 seconds of opening Meet for the first time, the
+  first seconds may have audio only.
+- A recording of only a few seconds can come out empty for the same reason.
+- While recording, the video streams into a temporary file in the extension's private storage
+  rather than memory, so long calls are fine. The temporary file is deleted after the download
+  finishes.
+- It records the **Meet browser tab**. Keep that tab open; you can switch to other tabs and
+  apps while it records.
+- Video quality follows what the tab shows (the Meet grid, whoever is pinned, or a shared
+  screen).
+- `.webm` is the native format. If you need `.mp4`, convert afterwards (for example with
+  ffmpeg: `ffmpeg -i meet-....webm meet.mp4`).
+
+## Files
+
+- `manifest.json`: extension manifest (MV3).
+- `background.js`: starts, pauses and stops; owns the recorder document; runs the download;
+  switches the toolbar icon and badge.
+- `offscreen.html` / `offscreen.js`: captures the tab, mixes in your mic, measures audio
+  levels, writes the recording to a temporary file and hands it to `background.js` to download.
+- `popup.html` / `popup.js`: the toolbar popup and its Settings view.
+- `content.js`: the pill on the Meet page.
+- `shared.js`: small helpers used by both `background.js` and the popup.
+- `mic.html` / `mic.js`: one-time microphone permission page.
+- `icons/`: toolbar icons (idle and recording). Regenerate with `node tools/make-icons.mjs`.

@@ -1,0 +1,184 @@
+// In-page pill on a Meet call: record / pause / stop, a running timer, and inline error
+// messages. It can be dragged anywhere and remembers where you left it.
+let host = null, ui = null;
+let state = "off";            // "off" | "rec" | "paused"
+let baseMs = 0, since = 0;    // recorded time at the last state change, and when that was
+let tickTimer = null, toastTimer = null;
+
+const ICON = {
+  rec: '<span class="dotbtn"></span>',
+  stop: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>'
+};
+
+function inMeeting() {
+  return /\/[a-z]{3}-[a-z]{4}-[a-z]{3}/i.test(location.pathname) ||
+    !!document.querySelector('[aria-label*="Leave call" i]');
+}
+
+function makeUI() {
+  if (host) return;
+  host = document.createElement("div");
+  // Default spot sits just above Meet's bottom control bar.
+  host.style.cssText = "position:fixed;z-index:2147483647;right:16px;bottom:96px";
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = `
+    <style>
+      :host{all:initial}
+      .wrap{display:flex;flex-direction:column;align-items:flex-end;gap:8px;font:13px system-ui,sans-serif}
+      .pill{background:#202124;color:#fff;border-radius:999px;padding:5px 6px 5px 4px;
+            box-shadow:0 2px 10px rgba(0,0,0,.45);display:flex;gap:6px;align-items:center;
+            cursor:grab;user-select:none;touch-action:none}
+      .pill.drag{cursor:grabbing}
+      .grip{width:14px;height:20px;opacity:.55;display:flex;align-items:center;justify-content:center}
+      .grip svg{width:10px;height:16px;fill:currentColor;stroke:none}
+      .dot{width:9px;height:9px;border-radius:50%;background:#ea4335;animation:bl 1s infinite}
+      .paused .dot{animation:none;background:#fdd663}
+      .time{font-variant-numeric:tabular-nums;font-weight:600;min-width:38px}
+      button{all:unset;box-sizing:border-box;cursor:pointer;height:28px;border-radius:999px;padding:0 12px;
+             display:inline-flex;align-items:center;gap:6px;font:600 13px system-ui,sans-serif;color:#fff}
+      button:focus-visible{outline:2px solid #8ab4f8;outline-offset:2px}
+      svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+      #main.rec{background:#d93025}
+      #main.rec:hover{background:#b3261e}
+      #main.stop{background:#fff;color:#202124}
+      #main.stop:hover{background:#e8eaed}
+      #main.stop svg{fill:currentColor}
+      #pause{width:28px;padding:0;justify-content:center;background:rgba(255,255,255,.14)}
+      #pause:hover{background:rgba(255,255,255,.26)}
+      .dotbtn{width:9px;height:9px;border-radius:50%;background:#fff}
+      .toast{max-width:280px;background:#fce8e6;color:#8c1d18;border-radius:10px;padding:8px 10px;
+             font-size:12px;line-height:1.4;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+      [hidden]{display:none!important}
+      @keyframes bl{50%{opacity:.25}}
+      @media (prefers-reduced-motion:reduce){.dot{animation:none}}
+    </style>
+    <div class="wrap">
+      <div class="toast" id="toast" role="alert" hidden></div>
+      <div class="pill" id="pill" role="group" aria-label="Meet Recorder">
+        <span class="grip" title="Drag to move" aria-hidden="true">
+          <svg viewBox="0 0 10 16"><circle cx="2.5" cy="3" r="1.3"/><circle cx="7.5" cy="3" r="1.3"/><circle cx="2.5" cy="8" r="1.3"/><circle cx="7.5" cy="8" r="1.3"/><circle cx="2.5" cy="13" r="1.3"/><circle cx="7.5" cy="13" r="1.3"/></svg>
+        </span>
+        <span class="dot" id="dot" hidden></span>
+        <span class="time" id="time" role="timer" aria-label="Recorded time" hidden></span>
+        <button id="pause" hidden></button>
+        <button id="main"></button>
+      </div>
+    </div>`;
+  ui = {
+    pill: root.getElementById("pill"),
+    dot: root.getElementById("dot"),
+    time: root.getElementById("time"),
+    pause: root.getElementById("pause"),
+    main: root.getElementById("main"),
+    toast: root.getElementById("toast")
+  };
+  ui.main.onclick = () => send(state === "off" ? "start" : "stop");
+  ui.pause.onclick = () => send(state === "paused" ? "resume" : "pause");
+  enableDrag();
+  document.documentElement.appendChild(host);
+  paint();
+
+  chrome.storage.local.get("pillPos").then(({ pillPos }) => { if (pillPos) place(pillPos.right, pillPos.bottom); }).catch(() => {});
+  // Pick up a recording already running on this tab (e.g. after the page reloads).
+  chrome.runtime.sendMessage({ type: "status" })
+    .then((st) => setState(st && st.recordingHere ? (st.paused ? "paused" : "rec") : "off", (st && st.elapsedMs) || 0))
+    .catch(() => {});
+}
+
+async function send(type) {
+  let r;
+  try {
+    r = await chrome.runtime.sendMessage({ type });
+  } catch (e) {
+    r = { error: "Meet Recorder was reloaded. Refresh this page to use it again." };
+  }
+  if (r && r.error) toast(r.error); else toast("");
+}
+
+function toast(text) {
+  clearTimeout(toastTimer);
+  ui.toast.textContent = text;
+  ui.toast.hidden = !text;
+  if (text) toastTimer = setTimeout(() => { ui.toast.hidden = true; }, 9000);
+}
+
+function setState(next, elapsedMs) {
+  state = next;
+  baseMs = elapsedMs || 0;
+  since = Date.now();
+  clearInterval(tickTimer);
+  if (state === "rec") tickTimer = setInterval(paintTime, 1000);
+  paint();
+}
+
+function fmt(ms) {
+  const s = Math.floor(ms / 1000), p = (n) => String(n).padStart(2, "0");
+  const h = Math.floor(s / 3600);
+  return (h ? h + ":" + p(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ":" + p(s % 60);
+}
+
+function paintTime() {
+  if (!ui) return;
+  const ms = state === "rec" ? baseMs + (Date.now() - since) : baseMs;
+  ui.time.textContent = (state === "paused" ? "Paused " : "") + fmt(ms);
+}
+
+function paint() {
+  if (!ui) return;
+  const on = state !== "off";
+  ui.pill.classList.toggle("paused", state === "paused");
+  ui.dot.hidden = !on;
+  ui.time.hidden = !on;
+  ui.pause.hidden = !on;
+  ui.pause.innerHTML = state === "paused" ? ICON.play : ICON.pause;
+  ui.pause.setAttribute("aria-label", state === "paused" ? "Resume recording" : "Pause recording");
+  ui.pause.title = state === "paused" ? "Resume" : "Pause";
+  ui.main.className = on ? "stop" : "rec";
+  ui.main.innerHTML = on ? ICON.stop + "Stop" : ICON.rec + "Record";
+  ui.main.setAttribute("aria-label", on ? "Stop recording and save" : "Record this call");
+  paintTime();
+}
+
+// Keep the pill fully inside the window.
+function place(right, bottom) {
+  const w = host.offsetWidth || 120, h = host.offsetHeight || 40;
+  const r = Math.max(8, Math.min(window.innerWidth - w - 8, right));
+  const b = Math.max(8, Math.min(window.innerHeight - h - 8, bottom));
+  host.style.right = r + "px";
+  host.style.bottom = b + "px";
+  return { right: r, bottom: b };
+}
+
+function enableDrag() {
+  let start = null;
+  ui.pill.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest("button")) return;
+    start = { x: e.clientX, y: e.clientY, right: parseFloat(host.style.right), bottom: parseFloat(host.style.bottom) };
+    ui.pill.setPointerCapture(e.pointerId);
+    ui.pill.classList.add("drag");
+  });
+  ui.pill.addEventListener("pointermove", (e) => {
+    if (start) place(start.right - (e.clientX - start.x), start.bottom - (e.clientY - start.y));
+  });
+  const end = () => {
+    if (!start) return;
+    start = null;
+    ui.pill.classList.remove("drag");
+    const pos = place(parseFloat(host.style.right), parseFloat(host.style.bottom));
+    chrome.storage.local.set({ pillPos: pos }).catch(() => {});
+  };
+  ui.pill.addEventListener("pointerup", end);
+  ui.pill.addEventListener("pointercancel", end);
+  window.addEventListener("resize", () => place(parseFloat(host.style.right), parseFloat(host.style.bottom)));
+}
+
+chrome.runtime.onMessage.addListener((m) => {
+  if (m.type === "rec-state") setState(m.state, m.elapsedMs);
+});
+
+// Get Chrome's video encoder ready now, so a recording started later has video from the start.
+chrome.runtime.sendMessage({ type: "warm" }).catch(() => {});
+
+setInterval(() => { if (inMeeting()) makeUI(); }, 2000);

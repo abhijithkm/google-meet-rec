@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Meet Recorder</title>
+  <style>
+    :root {
+      --bg: #fff; --fg: #1f1f1f; --sub: #5f6368; --line: #e0e0e0; --soft: #f1f3f4;
+      --red: #d93025; --red-hover: #b3261e; --on-red: #fff;
+      --strong: #1f1f1f; --strong-hover: #3c3c3c; --on-strong: #fff;
+      --ok: #137333; --ok-bg: #e6f4ea; --warn: #8a5300; --warn-bg: #fef3d9;
+      --err: #b3261e; --err-bg: #fce8e6; --accent: #0b57d0; --meter: #188038;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #202124; --fg: #e8eaed; --sub: #a8adb3; --line: #3c4043; --soft: #303134;
+        --red: #c5362c; --red-hover: #d9483d; --on-red: #fff;
+        --strong: #e8eaed; --strong-hover: #fff; --on-strong: #202124;
+        --ok: #81c995; --ok-bg: #1e3a2a; --warn: #fdd663; --warn-bg: #3d3214;
+        --err: #f28b82; --err-bg: #4a2320; --accent: #8ab4f8; --meter: #81c995;
+      }
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { font: 13px/1.4 system-ui, sans-serif; width: 300px; margin: 0; padding: 14px; color: var(--fg); background: var(--bg); }
+    h1 { font-size: 14px; font-weight: 600; margin: 0; }
+    p { margin: 0; }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: transparent; padding: 0 12px; height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    button:hover { background: var(--soft); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .sub { color: var(--sub); font-size: 12px; }
+    .label { color: var(--sub); font-size: 12px; margin-bottom: 6px; }
+    header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    header h1 { flex: 1; }
+    .icon-btn { width: 30px; height: 30px; padding: 0; border-color: transparent; color: var(--sub); }
+    .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 3px 8px; border-radius: 999px; background: var(--soft); color: var(--sub); border: 0; height: auto; max-width: 100%; }
+    .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chip.ok { background: var(--ok-bg); color: var(--ok); }
+    .chip.warn { background: var(--warn-bg); color: var(--warn); }
+    .chip.rec { background: var(--err-bg); color: var(--err); font-weight: 600; }
+    .chip.rec i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: blink 1s infinite; }
+    .chip.rec.paused i { animation: none; }
+    button.chip.warn:hover { background: var(--warn-bg); text-decoration: underline; }
+    @keyframes blink { 50% { opacity: .25; } }
+    @media (prefers-reduced-motion: reduce) { .chip.rec i { animation: none; } .fill { transition: none !important; } }
+    .box { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+    .meeting { margin-bottom: 10px; }
+    .meeting b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .meeting .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .primary { width: 100%; height: 40px; border: 0; font-weight: 600; background: var(--red); color: var(--on-red); }
+    .primary:hover { background: var(--red-hover); }
+    .dark { border: 0; font-weight: 600; background: var(--strong); color: var(--on-strong); }
+    .dark:hover { background: var(--strong-hover); }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+    #timer { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; line-height: 1.2; }
+    #recSub { text-align: center; margin-bottom: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .meter-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--sub); font-size: 12px; }
+    .meter-row .name { width: 34px; }
+    .meter { flex: 1; height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; }
+    .fill { height: 100%; width: 0; border-radius: 3px; background: var(--meter); transition: width .12s linear; }
+    .actions { display: flex; gap: 8px; margin-top: 12px; }
+    .actions button { height: 40px; }
+    #pause { flex: 1; }
+    #stop { flex: 2; }
+    #msg { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--err-bg); color: var(--err); font-size: 12px; }
+    .link { border: 0; height: auto; padding: 4px 6px; margin: 10px auto 0; display: flex; color: var(--sub); font-size: 12px; }
+    .link:hover { background: transparent; color: var(--fg); text-decoration: underline; }
+    #last { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+    .last-row { display: flex; align-items: center; gap: 8px; }
+    .last-row > div { flex: 1; min-width: 0; }
+    #lastName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #lastErr { padding: 8px 10px; border-radius: 8px; background: var(--err-bg); color: var(--err); font-size: 12px; }
+    .empty { text-align: center; padding: 6px 0 2px; }
+    .empty p { margin-bottom: 12px; }
+    .empty button { width: 100%; height: 40px; }
+    .set { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; }
+    .set input[type="checkbox"] { margin: 2px 0 0; width: 16px; height: 16px; accent-color: var(--accent); }
+    .field { margin: 12px 0; }
+    .field label { display: block; margin-bottom: 4px; }
+    .field input { width: 100%; height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+    .field .sub { margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <header>
+    <button id="back" class="icon-btn" aria-label="Back" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+    </button>
+    <h1 id="title">Meet Recorder</h1>
+    <span id="recChip" class="chip rec" hidden><i></i><span id="recChipText">REC</span></span>
+    <button id="gear" class="icon-btn" aria-label="Settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.8-1.2l-.1.1a2 2 0 1 1-2.9-2.9l.1-.1a1.7 1.7 0 0 0-1.2-2.8H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.8l-.1-.1a2 2 0 1 1 2.9-2.9l.1.1a1.7 1.7 0 0 0 2.8-1.2V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.8 1.2l.1-.1a2 2 0 1 1 2.9 2.9l-.1.1a1.7 1.7 0 0 0 1.2 2.8H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+    </button>
+  </header>
+  <span id="sr" class="sr" aria-live="polite"></span>
+
+  <main id="viewMain">
+    <!-- Not on a Meet tab -->
+    <section id="offMeet" class="empty" hidden>
+      <p>Open a Google Meet call to record it.</p>
+      <button id="openMeet">Open Google Meet</button>
+    </section>
+
+    <!-- On a Meet tab, not recording -->
+    <section id="idle" hidden>
+      <div class="box meeting">
+        <b id="mTitle"></b>
+        <div id="mUrl" class="sub"></div>
+      </div>
+      <div class="chips">
+        <span id="micChip" class="chip">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+          <span id="micChipText"></span>
+        </span>
+        <button id="micAllow" class="chip warn" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+          <span>Allow microphone</span>
+        </button>
+        <span class="chip">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+          <span id="folderChipText"></span>
+        </span>
+      </div>
+      <button id="start" class="primary"><span class="dot" aria-hidden="true"></span>Start recording</button>
+    </section>
+
+    <!-- Recording or paused -->
+    <section id="rec" hidden>
+      <div id="timer" role="timer" aria-label="Recorded time">00:00:00</div>
+      <div id="recSub" class="sub"></div>
+      <div id="meters">
+        <div class="meter-row">
+          <span class="name">Call</span>
+          <div class="meter" id="callMeter" role="meter" aria-label="Call audio level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill"></div></div>
+        </div>
+        <div class="meter-row">
+          <span class="name">You</span>
+          <div class="meter" id="micMeter" role="meter" aria-label="Your microphone level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill"></div></div>
+          <span id="micNone" hidden>Not being recorded</span>
+        </div>
+      </div>
+      <p id="noMeters" class="sub" hidden>Live levels aren't available for this recording.</p>
+      <div class="actions">
+        <button id="pause">
+          <svg id="pauseIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" /></svg>
+          <span id="pauseText">Pause</span>
+        </button>
+        <button id="stop" class="dark">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
+          Stop and save
+        </button>
+      </div>
+    </section>
+
+    <p id="msg" role="alert" hidden></p>
+
+    <button id="copyNotice" class="link">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></svg>
+      <span id="copyText">Copy a "this call is being recorded" note</span>
+    </button>
+
+    <section id="last" hidden>
+      <p class="label">Last recording</p>
+      <div id="lastOk" class="last-row">
+        <div>
+          <div id="lastName"></div>
+          <div id="lastMeta" class="sub"></div>
+        </div>
+        <button id="showFile" class="icon-btn" aria-label="Show in folder" title="Show in folder">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v1" /><path d="M3 10h18l-2 8a2 2 0 0 1-2 1.5H7A2 2 0 0 1 5 18z" /></svg>
+        </button>
+      </div>
+      <p id="lastErr" hidden></p>
+    </section>
+  </main>
+
+  <!-- Settings -->
+  <section id="viewSettings" hidden>
+    <label class="set">
+      <input type="checkbox" id="includeMic" />
+      <span>Record my microphone<br /><span class="sub">Off records only what you hear from the call.</span></span>
+    </label>
+    <button id="micSetup" hidden>Allow microphone access</button>
+    <p id="micState" class="sub" hidden></p>
+    <label class="set">
+      <input type="checkbox" id="askWhereToSave" />
+      <span>Ask where to save each time<br /><span class="sub">Shows a Save dialog after every recording.</span></span>
+    </label>
+    <div class="field">
+      <label for="subfolder">Folder</label>
+      <input type="text" id="subfolder" placeholder="MeetRecordings" autocomplete="off" spellcheck="false" />
+      <p id="folderHint" class="sub"></p>
+    </div>
+    <p class="sub">Recordings are .webm files. Tell everyone on the call that you're recording.</p>
+  </section>
+
+  <script src="shared.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
