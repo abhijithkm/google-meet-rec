@@ -29,6 +29,8 @@ that you are recording. Please do; the popup has a button that copies a short no
 
 On the Meet page there is also a small pill with **Record**, and while recording a timer,
 **Pause** and **Stop**. Drag it by its handle to move it; it remembers where you put it.
+The pill hides while you present your screen in the call, so the others do not see it, and
+comes back when you stop presenting. Use the toolbar popup to pause or stop meanwhile.
 
 ## Settings
 
@@ -76,6 +78,8 @@ Play them in Chrome, VLC, or most video players.
   levels, writes the recording to a temporary file and hands it to `background.js` to download.
 - `popup.html` / `popup.js`: the toolbar popup and its Settings view.
 - `content.js`: the pill on the Meet page.
+- `share-watch.js`: runs in the page itself and tells `content.js` when you start and stop
+  presenting your screen.
 - `shared.js`: small helpers used by both `background.js` and the popup.
 - `mic.html` / `mic.js`: one-time microphone permission page.
 - `icons/`: toolbar icons (idle and recording). Regenerate with `node tools/make-icons.mjs`.

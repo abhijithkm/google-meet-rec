@@ -4,6 +4,7 @@ let host = null, ui = null;
 let state = "off";            // "off" | "rec" | "paused"
 let baseMs = 0, since = 0;    // recorded time at the last state change, and when that was
 let tickTimer = null, toastTimer = null;
+let sharing = false;          // true while you present your screen: the pill hides (share-watch.js)
 
 const ICON = {
   rec: '<span class="dotbtn"></span>',
@@ -77,6 +78,7 @@ function makeUI() {
   ui.main.onclick = () => send(state === "off" ? "start" : "stop");
   ui.pause.onclick = () => send(state === "paused" ? "resume" : "pause");
   enableDrag();
+  host.style.display = sharing ? "none" : "";
   document.documentElement.appendChild(host);
   paint();
 
@@ -176,6 +178,14 @@ function enableDrag() {
 
 chrome.runtime.onMessage.addListener((m) => {
   if (m.type === "rec-state") setState(m.state, m.elapsedMs);
+});
+
+// Hide the pill while you present your screen, so it is not in what the others see.
+// The toolbar popup still has Record / Pause / Stop meanwhile.
+window.addEventListener("message", (e) => {
+  if (e.source !== window || !e.data || typeof e.data.meetRecorderSharing !== "boolean") return;
+  sharing = e.data.meetRecorderSharing;
+  if (host) host.style.display = sharing ? "none" : "";
 });
 
 // Get Chrome's video encoder ready now, so a recording started later has video from the start.
