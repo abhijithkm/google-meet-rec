@@ -49,6 +49,11 @@ function makeUI() {
       #pause{width:28px;padding:0;justify-content:center;background:rgba(255,255,255,.14)}
       #pause:hover{background:rgba(255,255,255,.26)}
       .dotbtn{width:9px;height:9px;border-radius:50%;background:#fff}
+      /* Not recording: shrink to a red dot so it covers less of the call. It opens on hover or keyboard focus. */
+      .pill.idle:not(:hover):not(.drag):not(:has(:focus-visible)){padding:4px}
+      .pill.idle:not(:hover):not(.drag):not(:has(:focus-visible)) .grip,
+      .pill.idle:not(:hover):not(.drag):not(:has(:focus-visible)) .lbl{display:none}
+      .pill.idle:not(:hover):not(.drag):not(:has(:focus-visible)) #main{width:28px;padding:0;justify-content:center}
       .toast{max-width:280px;background:#fce8e6;color:#8c1d18;border-radius:10px;padding:8px 10px;
              font-size:12px;line-height:1.4;box-shadow:0 2px 10px rgba(0,0,0,.35)}
       [hidden]{display:none!important}
@@ -131,6 +136,7 @@ function paint() {
   if (!ui) return;
   const on = state !== "off";
   ui.pill.classList.toggle("paused", state === "paused");
+  ui.pill.classList.toggle("idle", !on);
   ui.dot.hidden = !on;
   ui.time.hidden = !on;
   ui.pause.hidden = !on;
@@ -138,8 +144,9 @@ function paint() {
   ui.pause.setAttribute("aria-label", state === "paused" ? "Resume recording" : "Pause recording");
   ui.pause.title = state === "paused" ? "Resume" : "Pause";
   ui.main.className = on ? "stop" : "rec";
-  ui.main.innerHTML = on ? ICON.stop + "Stop" : ICON.rec + "Record";
+  ui.main.innerHTML = on ? ICON.stop + "Stop" : ICON.rec + '<span class="lbl">Record</span>';
   ui.main.setAttribute("aria-label", on ? "Stop recording and save" : "Record this call");
+  ui.main.title = on ? "" : "Record this call";
   paintTime();
 }
 

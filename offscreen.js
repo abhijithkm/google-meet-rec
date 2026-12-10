@@ -17,6 +17,9 @@ let passthru = null;
 let audioNote = "";
 let tabAnalyser = null;         // live level of the call audio
 let micAnalyser = null;         // live level of your microphone
+let history = { call: [], mic: [] };   // level every half second (0..100), newest last, for the popup's strip
+let silentMs = 0;               // how long the call audio has been silent while recording
+let sampledAt = 0, sampler = null;
 let current = null;             // the recording in progress (timing, sink)
 let starting = false;           // start() is in progress (keeps this page from being closed)
 let warming = false;            // warm() is in progress
@@ -59,8 +62,24 @@ function stateInfo() {
     audioNote,
     elapsedMs: active ? elapsedMs(current) : 0,
     bytes: active && current ? current.sink.bytes : 0,
-    levels: active ? { call: level(tabAnalyser), mic: level(micAnalyser) } : null
+    levels: active ? { call: level(tabAnalyser), mic: level(micAnalyser) } : null,
+    history: active ? history : null,
+    silentMs: active ? silentMs : 0
   };
+}
+
+// Add one point to the level history. Nothing is added while paused, so the strip freezes.
+const HISTORY = 60, QUIET = 0.1;   // 60 half-second points = 30 seconds; 0.1 is about -54 dB
+function sample() {
+  const now = Date.now(), gap = sampledAt ? now - sampledAt : 0;
+  sampledAt = now;
+  if (!recorder || recorder.state !== "recording") return;
+  const call = level(tabAnalyser), mic = level(micAnalyser);
+  if (call == null) return;
+  silentMs = call > QUIET ? 0 : silentMs + gap;
+  history.call.push(Math.round(call * 100));
+  history.mic.push(mic == null ? 0 : Math.round(mic * 100));
+  if (history.call.length > HISTORY) { history.call.shift(); history.mic.shift(); }
 }
 
 // Recorded time so far, not counting pauses.
@@ -232,6 +251,10 @@ async function begin(msg) {
   recorder.start(1000);
   current = session;
   saving++;
+  history = { call: [], mic: [] };
+  silentMs = sampledAt = 0;
+  clearInterval(sampler);
+  sampler = setInterval(sample, 500);
 
   const v = tabVideo[0];
   if (v) v.addEventListener("ended", () => {
@@ -246,6 +269,7 @@ async function stop() {
     if (current && !current.endedAt) current.endedAt = current.pausedAt || Date.now();
     recorder.stop(); // fires onstop -> save()
   }
+  clearInterval(sampler);
   tabAnalyser = micAnalyser = null;
   for (const s of [tabStream, micStream]) if (s) s.getTracks().forEach((t) => t.stop());
   if (passthru) { try { passthru.pause(); } catch (e) {} passthru = null; }

@@ -10,8 +10,9 @@ let micPerm = "prompt";      // "granted" | "prompt" | "denied"
 let activeTab = null;
 let state = {};              // last status from the background
 let announced = null;        // last state read out to screen readers
-let lastDownloadId = null;
+let recentKey = "";          // what the recent list last showed, so a poll doesn't rebuild it
 let pollTimer = null;
+const SLOTS = 60;            // points across the level strip (half a second each)
 
 const show = (el, on) => { el.hidden = !on; };
 const pad = (n) => String(n).padStart(2, "0");
@@ -51,37 +52,47 @@ function render() {
 
   if (rec) renderRec(st);
   else if (onMeet) renderIdle();
-  renderLast(rec ? null : st.lastSave);
+  renderRecent(rec ? null : st);
   announce(rec ? (st.paused ? "Recording paused" : "Recording") : "");
 }
 
 function renderIdle() {
   $("#mTitle").textContent = meetingTitle(activeTab);
-  $("#mUrl").textContent = (activeTab.url || "").replace(/^https:\/\//, "").replace(/[?#].*$/, "");
 
   const micOff = !settings.includeMic;
   const ready = micPerm === "granted";
   show($("#micAllow"), !micOff && !ready);
-  show($("#micChip"), micOff || ready);
-  $("#micChip").className = micOff ? "chip" : "chip ok";
-  $("#micChipText").textContent = micOff ? "Mic off" : "Mic ready";
-  $("#folderChipText").textContent = settings.askWhereToSave ? "Ask each time" : settings.subfolder;
+  $("#readyLine").textContent = [
+    micOff ? "Mic off" : ready ? "Mic ready" : "",
+    settings.askWhereToSave ? "Asks where to save" : "Saves to " + settings.subfolder
+  ].filter(Boolean).join(" · ");
 }
 
 function renderRec(st) {
   $("#timer").textContent = fmtClock(st.elapsedMs || 0);
   $("#recSub").textContent = ((st.meta && st.meta.title) || "Google Meet call") + " · " + fmtBytes(st.bytes || 0);
 
-  const lv = st.levels;
-  const hasMeters = !!(lv && lv.call != null);
-  show($("#meters"), hasMeters);
-  show($("#noMeters"), !hasMeters);
-  if (hasMeters) {
-    setMeter($("#callMeter"), lv.call);
+  $("#rec").classList.toggle("paused", !!st.paused);
+
+  const lv = st.levels, h = st.history;
+  const hasLevels = !!(lv && lv.call != null && h);
+  show($("#levels"), hasLevels);
+  show($("#noMeters"), !hasLevels);
+  if (hasLevels) {
     const mic = lv.mic != null;
-    show($("#micMeter"), mic);
-    show($("#micNone"), !mic);
-    if (mic) setMeter($("#micMeter"), lv.mic);
+    $("#micKey").classList.toggle("off", !mic);
+    $("#micKeyText").textContent = mic ? "You" : "No mic";
+    drawStrip(h, mic);
+    $("#strip").setAttribute("aria-label",
+      `Audio levels. Call ${Math.round(lv.call * 100)} percent` +
+      (mic ? `, your microphone ${Math.round(lv.mic * 100)} percent.` : ". Your microphone is not being recorded."));
+  }
+  const silent = hasLevels && !st.paused && st.silentMs >= 10000;
+  show($("#silent"), silent);
+  // Whole tens of seconds, so the text (and a screen reader) is not updated on every poll.
+  if (silent) {
+    const text = `No sound from the call for ${fmtDuration(Math.floor(st.silentMs / 10000) * 10000)}. If someone is talking, it is not being recorded.`;
+    if ($("#silent").textContent !== text) $("#silent").textContent = text;
   }
 
   const btn = $("#pause");
@@ -93,31 +104,62 @@ function renderRec(st) {
   }
 }
 
-function setMeter(el, v) {
-  const pct = Math.round(Math.max(0, Math.min(1, v)) * 100);
-  el.firstElementChild.style.width = pct + "%";
-  el.setAttribute("aria-valuenow", pct);
+// The last 30 seconds of levels as bars, newest at the right edge: the call grows up from
+// the middle line, your microphone grows down.
+function drawStrip(h, mic) {
+  const c = $("#strip"), css = getComputedStyle(c);
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, ht = c.clientHeight;
+  if (!w) return;
+  if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(ht * dpr); }
+  const g = c.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, ht);
+  const inset = 4, mid = ht / 2, step = (w - 2 * inset) / SLOTS, bar = Math.max(1, step - 1);
+  const color = (name) => css.getPropertyValue(name).trim();
+  g.fillStyle = color("--line");
+  g.fillRect(inset, mid - 0.5, w - 2 * inset, 1);
+  const first = SLOTS - h.call.length;
+  const bars = (vals, name, up) => {
+    g.fillStyle = color(name);
+    vals.forEach((v, i) => {
+      const len = Math.max(1, (v / 100) * (mid - inset - 1));   // silence still leaves a dot
+      g.fillRect(inset + (first + i) * step, up ? mid - 1 - len : mid + 1, bar, len);
+    });
+  };
+  bars(h.call, "--meter", true);
+  if (mic) bars(h.mic, "--accent", false);
 }
 
-function renderLast(last) {
-  show($("#last"), !!last);
-  if (!last) return;
-  show($("#lastOk"), !!last.ok);
-  show($("#lastErr"), !last.ok);
-  if (last.ok) {
-    const full = last.path || last.filename || "";
-    $("#lastName").textContent = basename(full);
-    $("#lastName").title = full;
-    $("#lastMeta").textContent = [
-      last.durationMs ? fmtDuration(last.durationMs) : "",
-      last.bytes ? fmtBytes(last.bytes) : "",
-      last.audioNote || ""
+// The newest recordings (up to five), and the reason if the latest one was not saved.
+function renderRecent(st) {
+  const last = st && st.lastSave;
+  const list = !st ? [] : st.recent && st.recent.length ? st.recent : last && last.ok ? [last] : [];
+  const failed = !!(last && !last.ok);
+  show($("#last"), failed || list.length > 0);
+  show($("#lastErr"), failed);
+  if (failed) $("#lastErr").textContent = last.error || "The last recording could not be saved.";
+  show($("#recentLabel"), list.length > 0);
+
+  const key = JSON.stringify(list.map((r) => [r.downloadId, r.at]));
+  if (key === recentKey) return;
+  recentKey = key;
+  $("#recent").replaceChildren(...list.map((r) => {
+    const li = $("#recentRow").content.firstElementChild.cloneNode(true);
+    const full = r.path || r.filename || "";
+    const name = basename(full).replace(/\.webm$/i, "");
+    li.querySelector(".name").textContent = name;
+    li.querySelector(".name").title = full;
+    li.querySelector(".meta").textContent = [
+      r.durationMs ? fmtDuration(r.durationMs) : "",
+      r.bytes ? fmtBytes(r.bytes) : "",
+      r.audioNote || ""
     ].filter(Boolean).join(" · ");
-    lastDownloadId = last.downloadId ?? null;
-    show($("#showFile"), lastDownloadId != null);
-  } else {
-    $("#lastErr").textContent = last.error || "The last recording could not be saved.";
-  }
+    const btn = li.querySelector("button");
+    btn.setAttribute("aria-label", "Show " + name + " in folder");
+    btn.hidden = r.downloadId == null;
+    btn.onclick = () => chrome.downloads.show(r.downloadId);
+    return li;
+  }));
 }
 
 // Read state changes out once, not on every poll.
@@ -162,7 +204,6 @@ $("#start").onclick = () => act({ type: "start", tabId: activeTab && activeTab.i
 $("#stop").onclick = () => act({ type: "stop" }, $("#stop"));
 $("#pause").onclick = () => act({ type: state.paused ? "resume" : "pause" }, $("#pause"));
 $("#openMeet").onclick = () => { chrome.tabs.create({ url: "https://meet.google.com/" }); window.close(); };
-$("#showFile").onclick = () => { if (lastDownloadId != null) chrome.downloads.show(lastDownloadId); };
 
 $("#copyNotice").onclick = async () => {
   try {

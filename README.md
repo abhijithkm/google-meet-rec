@@ -19,16 +19,19 @@ that you are recording. Please do; the popup has a button that copies a short no
 1. Join a Google Meet call.
 2. Click the extension's toolbar icon, then **Start recording**. The popup shows which call it
    will record, whether your microphone is ready, and where the file will go.
-3. While it records, the popup shows the elapsed time, the file size so far, and live level
-   meters for the call ("Call") and your microphone ("You"), so you can see both are being
-   picked up. **Pause** stops recording without ending the file; **Resume** carries on.
+3. While it records, the popup shows the elapsed time, the file size so far, and the last 30
+   seconds of sound: the call above the middle line, your microphone below it. If the call
+   has been silent for 10 seconds, it warns you, in case nothing is being picked up.
+   **Pause** stops recording without ending the file (the timer turns amber and the strip
+   freezes); **Resume** carries on.
 4. Click **Stop and save**, or close the Meet tab. The file is saved automatically. Leaving the
    call without closing the tab does not stop the recording.
-5. The popup then shows the last recording (name, length, size, audio sources) with a
-   **Show in folder** button.
+5. The popup then lists your five most recent recordings (name, length, size, audio sources),
+   each with a **Show in folder** button.
 
-On the Meet page there is also a small pill with **Record**, and while recording a timer,
-**Pause** and **Stop**. Drag it by its handle to move it; it remembers where you put it.
+On the Meet page there is also a small pill. When you are not recording it shrinks to a red
+dot and opens when you point at it or tab to it. While recording it shows a timer, **Pause**
+and **Stop**. Drag it by its handle to move it; it remembers where you put it.
 The pill hides while you present your screen in the call, so the others do not see it, and
 comes back when you stop presenting. Use the toolbar popup to pause or stop meanwhile.
 

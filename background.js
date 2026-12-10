@@ -193,18 +193,19 @@ chrome.downloads.onChanged.addListener(async (d) => {
   if (state === "complete") {
     let item = null;
     try { [item] = await chrome.downloads.search({ id: d.id }); } catch (e) {}
-    await chrome.storage.local.set({
-      lastSave: {
-        ok: true,
-        filename: info.filename,
-        path: (item && item.filename) || null,
-        bytes: (item && item.fileSize) || 0,
-        durationMs: info.durationMs || 0,
-        audioNote: info.audioNote,
-        downloadId: d.id,
-        at: Date.now()
-      }
-    });
+    const saved = {
+      ok: true,
+      filename: info.filename,
+      path: (item && item.filename) || null,
+      bytes: (item && item.fileSize) || 0,
+      durationMs: info.durationMs || 0,
+      audioNote: info.audioNote,
+      downloadId: d.id,
+      at: Date.now()
+    };
+    // The popup lists the five newest recordings.
+    const { recent } = await chrome.storage.local.get("recent");
+    await chrome.storage.local.set({ lastSave: saved, recent: [saved, ...(recent || [])].slice(0, 5) });
   } else {
     const why = (d.error && d.error.current) || "unknown reason";
     const text = why === "USER_CANCELED" ? "You cancelled the Save dialog, so the recording was not saved." : "Download interrupted: " + why;
@@ -237,14 +238,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     } else if (msg.type === "status") {
       const s = await offscreenState();
       const rec = !!(s && s.recording);
-      const { lastSave, recordingTabId, recordingMeta } =
-        await chrome.storage.local.get(["lastSave", "recordingTabId", "recordingMeta"]);
+      const { lastSave, recent, recordingTabId, recordingMeta } =
+        await chrome.storage.local.get(["lastSave", "recent", "recordingTabId", "recordingMeta"]);
       sendResponse({
         recording: rec,
         paused: rec && !!s.paused,
         elapsedMs: rec ? s.elapsedMs : 0,
         bytes: rec ? s.bytes : 0,
         levels: rec ? s.levels : null,
+        history: rec ? s.history || null : null,
+        silentMs: rec ? s.silentMs || 0 : 0,
+        recent: recent || [],
         audioNote: rec ? s.audioNote : "",
         meta: rec ? recordingMeta || null : null,
         recordingHere: rec && sender.tab != null && sender.tab.id === recordingTabId,

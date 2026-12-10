@@ -21,6 +21,7 @@
         --err: #f28b82; --err-bg: #4a2320; --accent: #8ab4f8; --meter: #81c995;
       }
     }
+    :root { --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace; }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
     body { font: 13px/1.4 system-ui, sans-serif; width: 300px; margin: 0; padding: 14px; color: var(--fg); background: var(--bg); }
@@ -46,23 +47,28 @@
     .chip.rec.paused i { animation: none; }
     button.chip.warn:hover { background: var(--warn-bg); text-decoration: underline; }
     @keyframes blink { 50% { opacity: .25; } }
-    @media (prefers-reduced-motion: reduce) { .chip.rec i { animation: none; } .fill { transition: none !important; } }
-    .box { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
-    .meeting { margin-bottom: 10px; }
-    .meeting b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .meeting .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    @media (prefers-reduced-motion: reduce) { .chip.rec i { animation: none; } }
+    #mTitle { display: block; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #readyLine { margin: 2px 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #micAllow { margin: -4px 0 12px; }
     .primary { width: 100%; height: 40px; border: 0; font-weight: 600; background: var(--red); color: var(--on-red); }
     .primary:hover { background: var(--red-hover); }
     .dark { border: 0; font-weight: 600; background: var(--strong); color: var(--on-strong); }
     .dark:hover { background: var(--strong-hover); }
     .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
-    #timer { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; line-height: 1.2; }
+    #timer { font: 600 30px/1.2 var(--mono); text-align: center; }
+    #rec.paused #timer { color: var(--warn); }
     #recSub { text-align: center; margin-bottom: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .meter-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--sub); font-size: 12px; }
-    .meter-row .name { width: 34px; }
-    .meter { flex: 1; height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; }
-    .fill { height: 100%; width: 0; border-radius: 3px; background: var(--meter); transition: width .12s linear; }
+    /* Level history: the call above the middle line, your microphone below it. */
+    #levels { display: flex; align-items: stretch; gap: 8px; height: 56px; }
+    #levels .key { display: flex; flex-direction: column; justify-content: space-between; padding: 6px 0; width: 44px; color: var(--sub); font-size: 12px; }
+    #levels .key span { display: flex; align-items: center; gap: 5px; }
+    #levels .key i { width: 6px; height: 6px; border-radius: 50%; background: var(--meter); }
+    #levels .key span + span i { background: var(--accent); }
+    #levels .key .off i { background: var(--line); }
+    #strip { flex: 1; min-width: 0; height: 100%; border-radius: 6px; background: var(--soft); }
+    #rec.paused #strip { opacity: .4; }
+    #silent { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-size: 12px; }
     .actions { display: flex; gap: 8px; margin-top: 12px; }
     .actions button { height: 40px; }
     #pause { flex: 1; }
@@ -71,10 +77,12 @@
     .link { border: 0; height: auto; padding: 4px 6px; margin: 10px auto 0; display: flex; color: var(--sub); font-size: 12px; }
     .link:hover { background: transparent; color: var(--fg); text-decoration: underline; }
     #last { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
-    .last-row { display: flex; align-items: center; gap: 8px; }
-    .last-row > div { flex: 1; min-width: 0; }
-    #lastName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #lastErr { padding: 8px 10px; border-radius: 8px; background: var(--err-bg); color: var(--err); font-size: 12px; }
+    #recent { list-style: none; margin: 0; padding: 0; }
+    #recent li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+    #recent li > div { flex: 1; min-width: 0; }
+    #recent .name, #recent .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #recent .meta { color: var(--sub); font: 11px/1.5 var(--mono); }
+    #lastErr { padding: 8px 10px; border-radius: 8px; background: var(--err-bg); color: var(--err); font-size: 12px; margin-bottom: 8px; }
     .empty { text-align: center; padding: 6px 0 2px; }
     .empty p { margin-bottom: 12px; }
     .empty button { width: 100%; height: 40px; }
@@ -108,24 +116,12 @@
 
     <!-- On a Meet tab, not recording -->
     <section id="idle" hidden>
-      <div class="box meeting">
-        <b id="mTitle"></b>
-        <div id="mUrl" class="sub"></div>
-      </div>
-      <div class="chips">
-        <span id="micChip" class="chip">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
-          <span id="micChipText"></span>
-        </span>
-        <button id="micAllow" class="chip warn" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
-          <span>Allow microphone</span>
-        </button>
-        <span class="chip">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-          <span id="folderChipText"></span>
-        </span>
-      </div>
+      <b id="mTitle"></b>
+      <p id="readyLine" class="sub"></p>
+      <button id="micAllow" class="chip warn" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+        <span>Allow microphone to record your voice</span>
+      </button>
       <button id="start" class="primary"><span class="dot" aria-hidden="true"></span>Start recording</button>
     </section>
 
@@ -133,17 +129,14 @@
     <section id="rec" hidden>
       <div id="timer" role="timer" aria-label="Recorded time">00:00:00</div>
       <div id="recSub" class="sub"></div>
-      <div id="meters">
-        <div class="meter-row">
-          <span class="name">Call</span>
-          <div class="meter" id="callMeter" role="meter" aria-label="Call audio level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill"></div></div>
+      <div id="levels">
+        <div class="key" aria-hidden="true">
+          <span><i></i>Call</span>
+          <span id="micKey"><i></i><span id="micKeyText">You</span></span>
         </div>
-        <div class="meter-row">
-          <span class="name">You</span>
-          <div class="meter" id="micMeter" role="meter" aria-label="Your microphone level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill"></div></div>
-          <span id="micNone" hidden>Not being recorded</span>
-        </div>
+        <canvas id="strip" role="img" aria-label="Audio levels"></canvas>
       </div>
+      <p id="silent" role="status" hidden></p>
       <p id="noMeters" class="sub" hidden>Live levels aren't available for this recording.</p>
       <div class="actions">
         <button id="pause">
@@ -165,17 +158,20 @@
     </button>
 
     <section id="last" hidden>
-      <p class="label">Last recording</p>
-      <div id="lastOk" class="last-row">
-        <div>
-          <div id="lastName"></div>
-          <div id="lastMeta" class="sub"></div>
-        </div>
-        <button id="showFile" class="icon-btn" aria-label="Show in folder" title="Show in folder">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v1" /><path d="M3 10h18l-2 8a2 2 0 0 1-2 1.5H7A2 2 0 0 1 5 18z" /></svg>
-        </button>
-      </div>
       <p id="lastErr" hidden></p>
+      <p id="recentLabel" class="label">Recent recordings</p>
+      <ul id="recent" aria-labelledby="recentLabel"></ul>
+      <template id="recentRow">
+        <li>
+          <div>
+            <div class="name"></div>
+            <div class="meta"></div>
+          </div>
+          <button class="icon-btn" title="Show in folder">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v1" /><path d="M3 10h18l-2 8a2 2 0 0 1-2 1.5H7A2 2 0 0 1 5 18z" /></svg>
+          </button>
+        </li>
+      </template>
     </section>
   </main>
 
