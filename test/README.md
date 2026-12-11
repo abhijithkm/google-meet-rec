@@ -21,6 +21,7 @@ Starts a throwaway headless Chrome with this extension loaded and drives the rea
 
 - `features.mjs`: the recorder (video and audio-only), mic mute, saving under the meeting name,
   the recent list, shortcuts, the Meet page pill's mic button and notes, and the popup controls.
+- `note-placement.mjs`: the pill's notes stay fully on screen, off the pill, at every edge and corner.
 - `pill-and-popup.mjs`: the pill collapsing to a dot, the popup's folder and silence behaviour,
   and that the extension still works without the `tabs` permission.
 

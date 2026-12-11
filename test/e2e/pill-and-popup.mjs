@@ -25,6 +25,7 @@ try {
   check("pill present on a Meet call", !!first, first);
   check("idle pill is a small dot", first && first.w < 50, first);
 
+  await sleep(1500);   // let the pill's own startup status check finish, or it can reset the state we send next
   await B.bg(`(async()=>{const [t]=await chrome.tabs.query({url:"https://meet.google.com/*"});tell(t.id,"rec",0)})()`);
   await sleep(400);
   const rec = await pillSize(meet);

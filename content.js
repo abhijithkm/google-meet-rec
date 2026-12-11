@@ -31,7 +31,7 @@ function makeUI() {
   root.innerHTML = `
     <style>
       :host{all:initial}
-      .wrap{display:flex;flex-direction:column;align-items:flex-end;gap:8px;font:13px system-ui,sans-serif}
+      .wrap{position:relative;font:13px system-ui,sans-serif}
       .pill{background:#202124;color:#fff;border-radius:999px;padding:5px 6px 5px 4px;
             box-shadow:0 2px 10px rgba(0,0,0,.45);display:flex;gap:6px;align-items:center;
             cursor:grab;user-select:none;touch-action:none}
@@ -69,7 +69,9 @@ function makeUI() {
       .pill.live:not(:hover):not(.drag):not(:has(:focus-visible)) .grip,
       .pill.live:not(:hover):not(.drag):not(:has(:focus-visible)) .time{display:none}
       .pill.live:not(:hover):not(.drag):not(:has(:focus-visible)) button{width:0!important;height:0!important;min-width:0;padding:0!important;opacity:0;overflow:hidden}
-      .toast{max-width:280px;background:#fce8e6;color:#8c1d18;border-radius:10px;padding:8px 10px;
+      /* Floats beside the pill (not in its layout). placeToast() puts it above or below, left or right,
+         wherever it fits on screen. */
+      .toast{position:absolute;right:0;bottom:calc(100% + 8px);width:max-content;max-width:280px;background:#fce8e6;color:#8c1d18;border-radius:10px;padding:8px 10px;
              font-size:12px;line-height:1.4;box-shadow:0 2px 10px rgba(0,0,0,.35)}
       .toast.ok{background:#e6f4ea;color:#0d5a26}
       .toast.info{background:#e8f0fe;color:#174ea6}
@@ -133,6 +135,7 @@ function toast(text, kind) {
   ui.toast.className = "toast" + (toastKind && toastKind !== "error" ? " " + toastKind : "");
   ui.toast.setAttribute("role", toastKind === "error" ? "alert" : "status");
   ui.toast.hidden = !text;
+  placeToast();
   if (text) toastTimer = setTimeout(() => { ui.toast.hidden = true; toastKind = ""; }, toastKind === "error" ? 9000 : 6000);
 }
 
@@ -182,6 +185,20 @@ function paint() {
   paintTime();
 }
 
+// Put the note where it is visible: above the pill, or below it when there is no room above;
+// right-aligned with the pill, or left-aligned when it would run off the left edge.
+function placeToast() {
+  if (!ui || ui.toast.hidden) return;
+  const t = ui.toast, p = ui.pill.getBoundingClientRect();
+  const th = t.offsetHeight, tw = t.offsetWidth, gap = 8;
+  const above = p.top - gap - th >= 4 || window.innerHeight - p.bottom - gap - th < 4;
+  t.style.top = above ? "auto" : `calc(100% + ${gap}px)`;
+  t.style.bottom = above ? `calc(100% + ${gap}px)` : "auto";
+  const fitsLeft = p.right - tw >= 4 || window.innerWidth - p.left - tw < 4;
+  t.style.left = fitsLeft ? "auto" : "0";
+  t.style.right = fitsLeft ? "0" : "auto";
+}
+
 // Keep the pill fully inside the window.
 function place(right, bottom) {
   const w = host.offsetWidth || 120, h = host.offsetHeight || 40;
@@ -189,6 +206,7 @@ function place(right, bottom) {
   const b = Math.max(8, Math.min(window.innerHeight - h - 8, bottom));
   host.style.right = r + "px";
   host.style.bottom = b + "px";
+  placeToast();
   return { right: r, bottom: b };
 }
 
