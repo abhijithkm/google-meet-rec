@@ -1,4 +1,4 @@
-# My Meet Recorder
+# Meet Recorder
 
 A small Chrome/Edge extension that records **your own** Google Meet calls (the Meet tab's video,
 everyone's audio and your microphone) and saves a `.webm` file to a folder on your computer.
@@ -12,7 +12,7 @@ that you are recording. Please do; the popup has a button that copies a short no
 1. Open `chrome://extensions` (or `edge://extensions`).
 2. Turn on **Developer mode** (top right).
 3. Click **Load unpacked** and pick this folder (the one containing `manifest.json`).
-4. Pin "My Meet Recorder" to the toolbar.
+4. Pin "Meet Recorder" to the toolbar.
 
 ## Use
 
@@ -28,7 +28,24 @@ that you are recording. Please do; the popup has a button that copies a short no
 4. Click **Stop and save**, or close the Meet tab. The file is saved automatically. Leaving the
    call without closing the tab does not stop the recording.
 5. The popup then lists your five most recent recordings (name, length, size, audio sources),
-   each with a **Show in folder** button.
+   each with a **Show in folder** button. When the file is saved, the Meet page also shows a
+   short "Saved: name" note.
+
+### Muting your mic in the recording
+
+The extension opens your microphone separately from Meet, so **muting yourself in Meet does not
+mute you in the recording**: the others stop hearing you, but the file still has your voice. To
+leave your voice out of the file, use **Mute my mic** in the popup, or the mic button on the
+pill while recording. That mutes it in the recording only; Meet still hears you. It resets when
+the recording ends.
+
+### Keyboard shortcuts
+
+- **Alt+Shift+R**: start or stop recording the Meet tab you are on.
+- **Alt+Shift+P**: pause or resume.
+
+Starting from a shortcut counts as the toolbar click Chrome requires. Change the keys at
+`chrome://extensions/shortcuts`; the popup's Settings lists the keys currently set.
 
 On the Meet page there is also a small pill. Point at it or tab to it to open it: **Record**
 when idle, or a timer with **Pause** and **Stop** while recording. Otherwise it stays a small
@@ -44,6 +61,10 @@ Click the gear icon in the popup.
 
 - **Record my microphone**: on by default. Off records only the call audio you hear. The first
   time, click **Allow microphone access**; it opens a tab that asks Chrome for permission once.
+- **Record video**: on by default. Off makes an audio-only recording (a much smaller file,
+  `audio/webm` with the same `.webm` name).
+- **Remind me to tell everyone**: on by default. Shows a short note on the Meet page when
+  recording starts, so you remember to tell the others.
 - **Ask where to save each time**: shows a Save dialog after every recording.
 - **Folder**: the subfolder of Downloads to save into (default `MeetRecordings`). Characters
   Windows does not allow, `..`, and leading or trailing dots are removed.
@@ -91,3 +112,11 @@ Play them in Chrome, VLC, or most video players.
 - `shared.js`: small helpers used by both `background.js` and the popup.
 - `mic.html` / `mic.js`: one-time microphone permission page.
 - `icons/`: toolbar icons (idle and recording). Regenerate with `node tools/make-icons.mjs`.
+
+Development only (left out of the release zip):
+
+- `test/`: unit tests (`npm test`) and end-to-end checks in a real Chrome (`npm run test:e2e`).
+  See `test/README.md`.
+- `tools/release.mjs`: bumps the version, commits, pushes, zips and publishes a GitHub release.
+  Try it with `node tools/release.mjs 1.5.0 --dry-run`.
+- `package.json`: names those scripts. There is nothing to install.

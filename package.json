@@ -1,0 +1,10 @@
+{
+  "name": "meet-recorder",
+  "private": true,
+  "description": "Chrome/Edge extension that records your own Google Meet calls. Nothing to install: this file only names the dev scripts.",
+  "scripts": {
+    "test": "node --test \"test/unit/*.test.mjs\"",
+    "test:e2e": "node test/e2e/features.mjs && node test/e2e/pill-and-popup.mjs",
+    "release": "node tools/release.mjs"
+  }
+}

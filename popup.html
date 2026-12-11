@@ -68,6 +68,12 @@
     #levels .key .off i { background: var(--line); }
     #strip { flex: 1; min-width: 0; height: 100%; border-radius: 6px; background: var(--soft); }
     #rec.paused #strip { opacity: .4; }
+    #micRow { margin-top: 10px; }
+    #micToggle { height: 32px; width: 100%; }
+    #micToggle[aria-pressed="true"] { background: var(--warn-bg); color: var(--warn); border-color: transparent; font-weight: 600; }
+    #micNote { margin-top: 4px; }
+    .keys { margin: 12px 0; }
+    .keys .sub { margin-bottom: 6px; }
     #silent { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-size: 12px; }
     .actions { display: flex; gap: 8px; margin-top: 12px; }
     .actions button { height: 40px; }
@@ -136,6 +142,13 @@
         </div>
         <canvas id="strip" role="img" aria-label="Audio levels"></canvas>
       </div>
+      <div id="micRow" hidden>
+        <button id="micToggle" aria-pressed="false">
+          <svg id="micToggleIcon" viewBox="0 0 24 24" aria-hidden="true"></svg>
+          <span id="micToggleText">Mute my mic</span>
+        </button>
+        <p id="micNote" class="sub"></p>
+      </div>
       <p id="silent" role="status" hidden></p>
       <p id="noMeters" class="sub" hidden>Live levels aren't available for this recording.</p>
       <div class="actions">
@@ -184,6 +197,14 @@
     <button id="micSetup" hidden>Allow microphone access</button>
     <p id="micState" class="sub" hidden></p>
     <label class="set">
+      <input type="checkbox" id="recordVideo" />
+      <span>Record video<br /><span class="sub">Off saves sound only, in much smaller files.</span></span>
+    </label>
+    <label class="set">
+      <input type="checkbox" id="remind" />
+      <span>Remind me to tell everyone<br /><span class="sub">Shows a note on the Meet page when you start.</span></span>
+    </label>
+    <label class="set">
       <input type="checkbox" id="askWhereToSave" />
       <span>Ask where to save each time<br /><span class="sub">Shows a Save dialog after every recording.</span></span>
     </label>
@@ -191,6 +212,10 @@
       <label for="subfolder">Folder</label>
       <input type="text" id="subfolder" placeholder="MeetRecordings" autocomplete="off" spellcheck="false" />
       <p id="folderHint" class="sub"></p>
+    </div>
+    <div class="keys">
+      <p class="sub" id="keysText"></p>
+      <button id="keysBtn">Change shortcuts</button>
     </div>
     <p class="sub">Recordings are .webm files. Tell everyone on the call that you're recording.</p>
   </section>

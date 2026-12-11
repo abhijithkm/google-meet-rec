@@ -5,7 +5,9 @@ const MEET = /^https:\/\/meet\.google\.com\//;
 const NOTICE = "Heads up: I'm recording this call.";
 const COPY_LABEL = 'Copy a "this call is being recorded" note';
 
-const settings = { includeMic: true, askWhereToSave: false, subfolder: "MeetRecordings" };
+const settings = { includeMic: true, askWhereToSave: false, subfolder: "MeetRecordings", recordVideo: true, remind: true };
+const MIC_ICON = '<rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" />';
+const MIC_OFF_ICON = '<rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M4 4l16 16" />';
 let micPerm = "prompt";      // "granted" | "prompt" | "denied"
 let activeTab = null;
 let state = {};              // last status from the background
@@ -65,6 +67,7 @@ function renderIdle() {
   show($("#micAllow"), !micOff && !ready);
   $("#readyLine").textContent = [
     micOff ? "Mic off" : ready ? "Mic ready" : "",
+    settings.recordVideo ? "" : "Audio only",
     settings.askWhereToSave ? "Asks where to save" : "Saves to " + settings.subfolder
   ].filter(Boolean).join(" · ");
 }
@@ -81,13 +84,25 @@ function renderRec(st) {
   show($("#noMeters"), !hasLevels);
   if (hasLevels) {
     const mic = lv.mic != null;
-    $("#micKey").classList.toggle("off", !mic);
-    $("#micKeyText").textContent = mic ? "You" : "No mic";
+    $("#micKey").classList.toggle("off", !mic || !!st.micMuted);
+    $("#micKeyText").textContent = !mic ? "No mic" : st.micMuted ? "Muted" : "You";
     drawStrip(h, mic);
     $("#strip").setAttribute("aria-label",
       `Audio levels. Call ${Math.round(lv.call * 100)} percent` +
       (mic ? `, your microphone ${Math.round(lv.mic * 100)} percent.` : ". Your microphone is not being recorded."));
   }
+  // Meet's own mute does not reach this recording, so say so, and offer a mute of its own.
+  const hasMic = !!st.hasMic;
+  show($("#micRow"), hasMic);
+  if (hasMic) {
+    $("#micToggle").setAttribute("aria-pressed", String(!!st.micMuted));
+    $("#micToggleText").textContent = st.micMuted ? "Unmute my mic" : "Mute my mic";
+    $("#micToggleIcon").innerHTML = st.micMuted ? MIC_OFF_ICON : MIC_ICON;
+    $("#micNote").textContent = st.micMuted
+      ? "Your mic is muted in this recording only. Meet still hears you."
+      : "Your mic is recorded even if you mute in Meet.";
+  }
+
   const silent = hasLevels && !st.paused && st.silentMs >= SILENCE_MS;
   show($("#silent"), silent);
   // Whole tens of seconds, so the text (and a screen reader) is not updated on every poll.
@@ -204,6 +219,7 @@ async function act(msg, button) {
 $("#start").onclick = () => act({ type: "start", tabId: activeTab && activeTab.id }, $("#start"));
 $("#stop").onclick = () => act({ type: "stop" }, $("#stop"));
 $("#pause").onclick = () => act({ type: state.paused ? "resume" : "pause" }, $("#pause"));
+$("#micToggle").onclick = () => act({ type: state.micMuted ? "mic-unmute" : "mic-mute" }, $("#micToggle"));
 $("#openMeet").onclick = () => { chrome.tabs.create({ url: "https://meet.google.com/" }); window.close(); };
 
 $("#copyNotice").onclick = async () => {
@@ -244,7 +260,18 @@ function renderFolderHint() {
     : `Saved to ${where}.`;
 }
 
+// Show the shortcuts as Chrome has them set (empty when another extension took the keys).
+async function renderKeys() {
+  let cmds = [];
+  try { cmds = await chrome.commands.getAll(); } catch (e) {}
+  const key = (name) => { const c = cmds.find((x) => x.name === name); return (c && c.shortcut) || "not set"; };
+  $("#keysText").textContent = `Shortcuts: ${key("toggle-recording")} start or stop, ${key("toggle-pause")} pause or resume.`;
+}
+
 function renderSettings() {
+  renderKeys();
+  $("#recordVideo").checked = settings.recordVideo;
+  $("#remind").checked = settings.remind;
   $("#includeMic").checked = settings.includeMic;
   $("#askWhereToSave").checked = settings.askWhereToSave;
   $("#subfolder").value = settings.subfolder;
@@ -267,6 +294,15 @@ $("#includeMic").onchange = (e) => {
   chrome.storage.local.set({ includeMic: settings.includeMic });
   renderSettings();
 };
+$("#recordVideo").onchange = (e) => {
+  settings.recordVideo = e.target.checked;
+  chrome.storage.local.set({ recordVideo: settings.recordVideo });
+};
+$("#remind").onchange = (e) => {
+  settings.remind = e.target.checked;
+  chrome.storage.local.set({ remind: settings.remind });
+};
+$("#keysBtn").onclick = () => { chrome.tabs.create({ url: "chrome://extensions/shortcuts" }); window.close(); };
 $("#askWhereToSave").onchange = (e) => {
   settings.askWhereToSave = e.target.checked;
   chrome.storage.local.set({ askWhereToSave: settings.askWhereToSave });
@@ -283,8 +319,10 @@ $("#subfolder").oninput = () => { saveFolder(); renderFolderHint(); };
 $("#subfolder").onchange = () => { saveFolder(); renderSettings(); };
 
 (async () => {
-  const v = await chrome.storage.local.get(["includeMic", "askWhereToSave", "subfolder"]);
+  const v = await chrome.storage.local.get(["includeMic", "askWhereToSave", "subfolder", "recordVideo", "remind"]);
   settings.includeMic = v.includeMic !== false; // default on
+  settings.recordVideo = v.recordVideo !== false; // default on
+  settings.remind = v.remind !== false;           // default on
   settings.askWhereToSave = !!v.askWhereToSave;
   settings.subfolder = cleanFolder(v.subfolder);
 

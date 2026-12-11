@@ -17,6 +17,7 @@ let passthru = null;
 let audioNote = "";
 let tabAnalyser = null;         // live level of the call audio
 let micAnalyser = null;         // live level of your microphone
+let micMuted = false;           // your mic is muted in the recording only (Meet still hears you)
 let history = { call: [], mic: [] };   // level every half second (0..100), newest last, for the popup's strip
 let silentMs = 0;               // how long the call audio has been silent while recording
 let sampledAt = 0, sampler = null;
@@ -31,7 +32,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.target !== "offscreen") return;
   (async () => {
     try {
-      if (msg.type === "start") { await start(msg); sendResponse({ ok: true }); }
+      if (msg.type === "start") { await start(msg); sendResponse({ ok: true, hasMic: !!micStream }); }
       else if (msg.type === "stop") { await stop(); sendResponse({ ok: true }); }
       else if (msg.type === "warm") {
         // Best effort: a failed warm-up must not look like a failed recording.
@@ -40,6 +41,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       else if (msg.type === "pause") { pause(); sendResponse({ ok: true, ...stateInfo() }); }
       else if (msg.type === "resume") { resume(); sendResponse({ ok: true, ...stateInfo() }); }
+      else if (msg.type === "mic-mute" || msg.type === "mic-unmute") { setMicMuted(msg.type === "mic-mute"); sendResponse({ ok: true, ...stateInfo() }); }
       else if (msg.type === "state") { sendResponse(stateInfo()); }
       else if (msg.type === "cleanup") { await cleanup(msg.filename); sendResponse({ ok: true }); }
     } catch (e) {
@@ -64,7 +66,9 @@ function stateInfo() {
     bytes: active && current ? current.sink.bytes : 0,
     levels: active ? { call: level(tabAnalyser), mic: level(micAnalyser) } : null,
     history: active ? history : null,
-    silentMs: active ? silentMs : 0
+    silentMs: active ? silentMs : 0,
+    hasMic: active && !!micStream,
+    micMuted: active && micMuted
   };
 }
 
@@ -110,6 +114,15 @@ function resume() {
   recorder.resume();
   current.pausedTotal += Date.now() - current.pausedAt;
   current.pausedAt = 0;
+}
+
+// Meet's own mute only silences what the other people hear. This recording opens the mic
+// separately, so it keeps hearing you unless you mute it here. A disabled track feeds silence
+// into the mix (and into the level meter), and the file shows a gap rather than a cut.
+function setMicMuted(muted) {
+  if (!micStream) return;
+  micMuted = !!muted;
+  micStream.getAudioTracks().forEach((t) => { t.enabled = !micMuted; });
 }
 
 // The first video recording in a browser session takes Chrome about 10 seconds to begin
@@ -166,6 +179,7 @@ async function start(msg) {
 
 async function begin(msg) {
   await removeStaleTemps();
+  micMuted = false;
 
   tabStream = await navigator.mediaDevices.getUserMedia({
     audio: { mandatory: { chromeMediaSource: "tab", chromeMediaSourceId: msg.streamId } },
@@ -210,22 +224,27 @@ async function begin(msg) {
     log("WebAudio mixing failed:", e);
   }
 
-  // Build the recording stream.
+  // Build the recording stream. Audio only leaves the video out, which makes files far smaller.
+  const audioOnly = !!msg.audioOnly;
+  if (audioOnly) tabVideo.forEach((t) => t.stop());
   let recordStream;
   if (mixedAudio && mixedAudio.length) {
-    recordStream = new MediaStream([...tabVideo, ...mixedAudio]);
+    recordStream = new MediaStream([...(audioOnly ? [] : tabVideo), ...mixedAudio]);
     audioNote = micOk ? "tab + mic" : "call audio (mic unavailable)";
   } else {
+    if (audioOnly && !tabAudio.length) throw new Error("This tab has no audio to record.");
     // Fallback: record the tab directly so the partner's voice is still captured.
-    recordStream = tabStream;
+    recordStream = audioOnly ? new MediaStream(tabAudio) : tabStream;
     audioNote = tabAudio.length ? "call audio only" : "NO audio track from the tab";
     // Best-effort: keep the meeting audible while the tab is captured.
     try { passthru = new Audio(); passthru.srcObject = tabStream; passthru.play().catch(() => {}); } catch (e) {}
   }
+  if (audioOnly) audioNote += ", no video";
   log("recording:", audioNote, "| audio tracks:", recordStream.getAudioTracks().length);
 
-  const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
-    ? "video/webm;codecs=vp9,opus" : "video/webm";
+  const mime = audioOnly
+    ? (MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "audio/webm")
+    : (MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus") ? "video/webm;codecs=vp9,opus" : "video/webm");
 
   const sink = await openSink();
   const session = {
@@ -256,7 +275,7 @@ async function begin(msg) {
   clearInterval(sampler);
   sampler = setInterval(sample, 500);
 
-  const v = tabVideo[0];
+  const v = audioOnly ? tabAudio[0] : tabVideo[0];
   if (v) v.addEventListener("ended", () => {
     // The tab can no longer be captured (closed, navigated, capture revoked).
     stop();
@@ -270,6 +289,7 @@ async function stop() {
     recorder.stop(); // fires onstop -> save()
   }
   clearInterval(sampler);
+  micMuted = false;
   tabAnalyser = micAnalyser = null;
   for (const s of [tabStream, micStream]) if (s) s.getTracks().forEach((t) => t.stop());
   if (passthru) { try { passthru.pause(); } catch (e) {} passthru = null; }

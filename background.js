@@ -58,12 +58,13 @@ async function startRecording(tabId) {
   }
 
   await ensureOffscreen();
-  const o = await chrome.storage.local.get(["includeMic", "askWhereToSave", "subfolder"]);
+  const o = await chrome.storage.local.get(["includeMic", "askWhereToSave", "subfolder", "recordVideo", "remind"]);
   const resp = await chrome.runtime.sendMessage({
     target: "offscreen",
     type: "start",
     streamId,
     includeMic: o.includeMic !== false,
+    audioOnly: o.recordVideo === false,
     askWhereToSave: !!o.askWhereToSave,
     subfolder: cleanFolder(o.subfolder),
     name: fileLabel(tab)
@@ -75,7 +76,8 @@ async function startRecording(tabId) {
       recordingMeta: { title: meetingTitle(tab), url: tab.url }
     });
     indicate("rec");
-    tell(tabId, "rec", 0);
+    tell(tabId, "rec", 0, resp.hasMic ? "on" : "none");
+    if (o.remind !== false) toastTab(tabId, "Recording started. Tell everyone on the call.", "info");
     log("recording started on tab", tabId);
   } else {
     log("offscreen start failed", resp);
@@ -110,9 +112,43 @@ async function setPaused(paused) {
   const state = s.paused ? "paused" : "rec";
   indicate(state);
   const { recordingTabId } = await chrome.storage.local.get("recordingTabId");
-  if (recordingTabId != null) tell(recordingTabId, state, s.elapsedMs);
+  if (recordingTabId != null) tell(recordingTabId, state, s.elapsedMs, micOf(s));
   return { ok: true, paused: s.paused };
 }
+
+// Mute or unmute your mic in the recording only. Meet's own mute is separate.
+async function setMicMuted(muted) {
+  if (!(await offscreenRecording())) return { ok: false, error: "Nothing is recording." };
+  let s;
+  try {
+    s = await chrome.runtime.sendMessage({ target: "offscreen", type: muted ? "mic-mute" : "mic-unmute" });
+  } catch (e) {
+    return { ok: false, error: String(e && e.message || e) };
+  }
+  if (!s || !s.ok) return s || { ok: false, error: "The recorder did not respond." };
+  if (!s.hasMic) return { ok: false, error: "Your microphone is not being recorded." };
+  const { recordingTabId } = await chrome.storage.local.get("recordingTabId");
+  if (recordingTabId != null) tell(recordingTabId, s.paused ? "paused" : "rec", s.elapsedMs, micOf(s));
+  return { ok: true, micMuted: s.micMuted };
+}
+
+// "on" | "muted" | "none" (no mic in this recording), from the recorder's state.
+const micOf = (s) => (!s || !s.hasMic ? "none" : s.micMuted ? "muted" : "on");
+
+// Keyboard shortcuts (see "commands" in the manifest). Returns the result so it can be tested.
+async function runCommand(command, tab) {
+  const tabId = tab && tab.id;
+  let r = null;
+  if (command === "toggle-recording") {
+    r = (await offscreenRecording()) ? await stopRecording() : await startRecording(tabId);
+  } else if (command === "toggle-pause") {
+    const s = await offscreenState();
+    r = s && s.recording ? await setPaused(!s.paused) : { ok: false, error: "Nothing is recording." };
+  }
+  if (r && r.error && tabId != null) toastTab(tabId, r.error, "error");
+  return r;
+}
+chrome.commands.onCommand.addListener((command, tab) => { runCommand(command, tab); });
 
 // Chrome's first video recording in a browser session takes about 10 seconds to begin and
 // loses the video in that gap. Do a tiny throwaway recording once per session, as soon as a
@@ -138,7 +174,11 @@ async function warmEncoder() {
 // Clear every "recording" indicator: icon, badge, page pill, remembered tab.
 async function markStopped() {
   const { recordingTabId } = await chrome.storage.local.get("recordingTabId");
-  if (recordingTabId != null) tell(recordingTabId, "off", 0);
+  if (recordingTabId != null) {
+    tell(recordingTabId, "off", 0);
+    // The file is saved a moment later; remember which page to tell about it.
+    await chrome.storage.session.set({ lastRecTab: recordingTabId });
+  }
   await chrome.storage.local.remove(["recordingTabId", "recordingMeta"]);
   indicate("off");
 }
@@ -153,8 +193,20 @@ function indicate(state) {
 }
 
 // Tell the Meet page's pill what is happening.
-function tell(tabId, state, elapsedMs) {
-  chrome.tabs.sendMessage(tabId, { type: "rec-state", state, elapsedMs: elapsedMs || 0 }).catch(() => {});
+function tell(tabId, state, elapsedMs, mic) {
+  chrome.tabs.sendMessage(tabId, { type: "rec-state", state, elapsedMs: elapsedMs || 0, mic: mic || "none" }).catch(() => {});
+}
+
+// A short message on the Meet page: kind is "error", "ok" or "info".
+function toastTab(tabId, text, kind) {
+  if (tabId == null) return;
+  chrome.tabs.sendMessage(tabId, { type: "toast", text, kind }).catch(() => {});
+}
+
+// Tell the page we last recorded about how saving went.
+async function notifyPage(text, kind) {
+  const { lastRecTab } = await chrome.storage.session.get("lastRecTab");
+  toastTab(lastRecTab, text, kind);
 }
 
 async function rememberDownload(id, info) {
@@ -206,10 +258,12 @@ chrome.downloads.onChanged.addListener(async (d) => {
     // The popup lists the five newest recordings.
     const { recent } = await chrome.storage.local.get("recent");
     await chrome.storage.local.set({ lastSave: saved, recent: [saved, ...(recent || [])].slice(0, 5) });
+    await notifyPage("Saved: " + String(info.filename).split("/").pop().replace(/\.webm$/i, ""), "ok");
   } else {
     const why = (d.error && d.error.current) || "unknown reason";
     const text = why === "USER_CANCELED" ? "You cancelled the Save dialog, so the recording was not saved." : "Download interrupted: " + why;
     await chrome.storage.local.set({ lastSave: { ok: false, error: text, at: Date.now() } });
+    await notifyPage(text, "error");
   }
   log("download", d.id, state);
 
@@ -235,6 +289,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     } else if (msg.type === "pause" || msg.type === "resume") {
       sendResponse(await setPaused(msg.type === "pause"));
 
+    } else if (msg.type === "mic-mute" || msg.type === "mic-unmute") {
+      sendResponse(await setMicMuted(msg.type === "mic-mute"));
+
     } else if (msg.type === "status") {
       const s = await offscreenState();
       const rec = !!(s && s.recording);
@@ -248,6 +305,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         levels: rec ? s.levels : null,
         history: rec ? s.history || null : null,
         silentMs: rec ? s.silentMs || 0 : 0,
+        hasMic: rec && !!s.hasMic,
+        micMuted: rec && !!s.micMuted,
+        mic: rec ? micOf(s) : "none",
         recent: recent || [],
         audioNote: rec ? s.audioNote : "",
         meta: rec ? recordingMeta || null : null,
@@ -271,6 +331,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         lastSave: { ok: msg.ok, error: msg.error, filename: msg.filename, audioNote: msg.audioNote, at: Date.now() }
       });
       log("save-result", msg);
+      if (!msg.ok) await notifyPage(msg.error || "The recording could not be saved.", "error");
       await closeOffscreenIfIdle();
 
     } else if (msg.type === "do-download") {

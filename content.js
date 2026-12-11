@@ -5,10 +5,14 @@ let state = "off";            // "off" | "rec" | "paused"
 let baseMs = 0, since = 0;    // recorded time at the last state change, and when that was
 let tickTimer = null, toastTimer = null;
 let sharing = false;          // true while you present your screen: the pill hides (share-watch.js)
+let mic = "none";             // "on" | "muted" | "none": your mic in the recording (Meet's own mute is separate)
+let toastKind = "";           // kind of the message on screen: "error", "ok" or "info"
 
 const ICON = {
   rec: '<span class="dotbtn"></span>',
   stop: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>',
+  mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+  micOff: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M4 4l16 16"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>'
 };
@@ -48,6 +52,10 @@ function makeUI() {
       #main.stop svg{fill:currentColor}
       #pause{width:28px;padding:0;justify-content:center;background:rgba(255,255,255,.14)}
       #pause:hover{background:rgba(255,255,255,.26)}
+      #mic{width:28px;padding:0;justify-content:center;background:rgba(255,255,255,.14)}
+      #mic:hover{background:rgba(255,255,255,.26)}
+      #mic.muted{background:#fdd663;color:#202124}
+      #mic.muted:hover{background:#fbc934}
       .dotbtn{width:9px;height:9px;border-radius:50%;background:#fff}
       /* Not recording: shrink to a red dot so it covers less of the call. It opens on hover or keyboard focus. */
       .pill.idle:not(:hover):not(.drag):not(:has(:focus-visible)){padding:4px}
@@ -63,6 +71,8 @@ function makeUI() {
       .pill.live:not(:hover):not(.drag):not(:has(:focus-visible)) button{width:0!important;height:0!important;min-width:0;padding:0!important;opacity:0;overflow:hidden}
       .toast{max-width:280px;background:#fce8e6;color:#8c1d18;border-radius:10px;padding:8px 10px;
              font-size:12px;line-height:1.4;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+      .toast.ok{background:#e6f4ea;color:#0d5a26}
+      .toast.info{background:#e8f0fe;color:#174ea6}
       [hidden]{display:none!important}
       @keyframes bl{50%{opacity:.25}}
       @media (prefers-reduced-motion:reduce){.dot{animation:none}}
@@ -75,6 +85,7 @@ function makeUI() {
         </span>
         <span class="dot" id="dot" hidden></span>
         <span class="time" id="time" role="timer" aria-label="Recorded time" hidden></span>
+        <button id="mic" hidden></button>
         <button id="pause" hidden></button>
         <button id="main"></button>
       </div>
@@ -83,12 +94,14 @@ function makeUI() {
     pill: root.getElementById("pill"),
     dot: root.getElementById("dot"),
     time: root.getElementById("time"),
+    mic: root.getElementById("mic"),
     pause: root.getElementById("pause"),
     main: root.getElementById("main"),
     toast: root.getElementById("toast")
   };
   ui.main.onclick = () => send(state === "off" ? "start" : "stop");
   ui.pause.onclick = () => send(state === "paused" ? "resume" : "pause");
+  ui.mic.onclick = () => send(mic === "muted" ? "mic-unmute" : "mic-mute");
   enableDrag();
   host.style.display = sharing ? "none" : "";
   document.documentElement.appendChild(host);
@@ -97,7 +110,7 @@ function makeUI() {
   chrome.storage.local.get("pillPos").then(({ pillPos }) => { if (pillPos) place(pillPos.right, pillPos.bottom); }).catch(() => {});
   // Pick up a recording already running on this tab (e.g. after the page reloads).
   chrome.runtime.sendMessage({ type: "status" })
-    .then((st) => setState(st && st.recordingHere ? (st.paused ? "paused" : "rec") : "off", (st && st.elapsedMs) || 0))
+    .then((st) => setState(st && st.recordingHere ? (st.paused ? "paused" : "rec") : "off", (st && st.elapsedMs) || 0, st && st.mic))
     .catch(() => {});
 }
 
@@ -108,18 +121,24 @@ async function send(type) {
   } catch (e) {
     r = { error: "Meet Recorder was reloaded. Refresh this page to use it again." };
   }
-  if (r && r.error) toast(r.error); else toast("");
+  if (r && r.error) toast(r.error, "error");
+  else if (toastKind === "error") toast("");   // clear an old error; keep an "ok" or "info" note
 }
 
-function toast(text) {
+// kind: "error" (default), "ok" or "info". Errors stay longer and are announced as alerts.
+function toast(text, kind) {
   clearTimeout(toastTimer);
+  toastKind = text ? kind || "error" : "";
   ui.toast.textContent = text;
+  ui.toast.className = "toast" + (toastKind && toastKind !== "error" ? " " + toastKind : "");
+  ui.toast.setAttribute("role", toastKind === "error" ? "alert" : "status");
   ui.toast.hidden = !text;
-  if (text) toastTimer = setTimeout(() => { ui.toast.hidden = true; }, 9000);
+  if (text) toastTimer = setTimeout(() => { ui.toast.hidden = true; toastKind = ""; }, toastKind === "error" ? 9000 : 6000);
 }
 
-function setState(next, elapsedMs) {
+function setState(next, elapsedMs, micState) {
   state = next;
+  mic = next === "off" ? "none" : micState || "none";
   baseMs = elapsedMs || 0;
   since = Date.now();
   clearInterval(tickTimer);
@@ -148,6 +167,11 @@ function paint() {
   ui.dot.hidden = !on;
   ui.time.hidden = !on;
   ui.pause.hidden = !on;
+  ui.mic.hidden = !on || mic === "none";
+  ui.mic.classList.toggle("muted", mic === "muted");
+  ui.mic.innerHTML = mic === "muted" ? ICON.micOff : ICON.mic;
+  ui.mic.setAttribute("aria-label", mic === "muted" ? "Unmute my mic in the recording" : "Mute my mic in the recording");
+  ui.mic.title = mic === "muted" ? "Unmute my mic in the recording" : "Mute my mic in the recording (Meet's own mute is separate)";
   ui.pause.innerHTML = state === "paused" ? ICON.play : ICON.pause;
   ui.pause.setAttribute("aria-label", state === "paused" ? "Resume recording" : "Pause recording");
   ui.pause.title = state === "paused" ? "Resume" : "Pause";
@@ -192,7 +216,8 @@ function enableDrag() {
 }
 
 chrome.runtime.onMessage.addListener((m) => {
-  if (m.type === "rec-state") setState(m.state, m.elapsedMs);
+  if (m.type === "rec-state") setState(m.state, m.elapsedMs, m.mic);
+  else if (m.type === "toast" && ui) toast(m.text, m.kind);
 });
 
 // Hide the pill while you present your screen, so it is not in what the others see.
